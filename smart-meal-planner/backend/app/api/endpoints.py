@@ -52,7 +52,7 @@ from app.services.substitution_service import substitution_service
 from app.services.scraper_health_service import ScraperHealthService
 from app.services.geospatial_service import GeospatialService
 from app.services.ai_innovation_service import AIInnovationService
-from src.ai.models import InnovativeMealPlan
+from app.ai.models import InnovativeMealPlan
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
