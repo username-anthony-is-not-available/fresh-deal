@@ -95,15 +95,15 @@ FastAPI's interactive reference is at `/docs` (ReDoc at `/redoc`). The OpenAPI J
   ```bash
   curl -X POST "$API/api/onboard" -H 'Content-Type: application/json' -d '{"email":"you@example.com","password":"YOUR_PASSWORD","postal_code":"H4T1V6","household_size":2,"dietary_preferences":["vegetarian"],"allergies":[]}'
   ```
-- **GET `/api/users/{user_id}`** — Read a user's profile (`user_id` is the path parameter); returns `UserRead`, or 404 if the user is not found. Public.
+- **GET `/api/users/{user_id}`** — Read the authenticated user's profile (`user_id` must match the bearer-token subject); returns `UserRead`, 403 for another user, or 404 if the user is not found. Bearer required.
   ```bash
   curl "$API/api/users/1"
   ```
-- **PATCH `/api/users/{user_id}`** — Update any supplied profile fields: `postal_code`, `household_size`, `dietary_preferences`, `allergies`, or `preferred_loyalty_programs`; returns `UserRead`, or 404 if not found. Public.
+- **PATCH `/api/users/{user_id}`** — Update any supplied profile fields: `postal_code`, `household_size`, `dietary_preferences`, `allergies`, or `preferred_loyalty_programs`; `user_id` must match the bearer-token subject. Returns `UserRead`, 403 for another user, or 404 if not found. Bearer required.
   ```bash
   curl -X PATCH "$API/api/users/1" -H 'Content-Type: application/json' -d '{"household_size":3,"dietary_preferences":["vegetarian"],"postal_code":"H4T1V6"}'
   ```
-- **GET `/api/users/{user_id}/nutrition-summary`** — Return the meal-plan nutrition summary for a user (`totals` and `daily_averages`); 404 if no summary is available. Public.
+- **GET `/api/users/{user_id}/nutrition-summary`** — Return the authenticated user's meal-plan nutrition summary (`totals` and `daily_averages`); `user_id` must match the bearer-token subject. Returns 403 for another user or 404 if no summary is available. Bearer required.
   ```bash
   curl "$API/api/users/1/nutrition-summary"
   ```
@@ -153,11 +153,11 @@ FastAPI's interactive reference is at `/docs` (ReDoc at `/redoc`). The OpenAPI J
 
 ### Meal plans, tasks, and shopping
 
-- **POST `/api/plans/generate`** — Queue meal-plan generation for `user_id`; optional query `model` selects the model. Returns a `task_id` and `Processing` status. Public.
+- **POST `/api/plans/generate`** — Queue meal-plan generation for the authenticated user; `user_id` must match the bearer-token subject. Optional query `model` selects the model. Returns a `task_id` and `Processing` status; 403 for another user. Bearer required.
   ```bash
   curl -X POST "$API/api/plans/generate?user_id=1"
   ```
-- **POST `/api/plans/regenerate-meal`** — Generate one replacement meal. JSON body requires `user_id`, `day`, `type`, `dietary_preferences`, and `existing_meals`; optional `model_type`. Returns the generated meal object. Public.
+- **POST `/api/plans/regenerate-meal`** — Generate one replacement meal for the authenticated user. JSON body requires `user_id`, `day`, `type`, `dietary_preferences`, and `existing_meals`; optional `model_type`. `user_id` must match the bearer-token subject; returns 403 for another user. Bearer required.
   ```bash
   curl -X POST "$API/api/plans/regenerate-meal" -H 'Content-Type: application/json' -d '{"user_id":1,"day":"Monday","type":"dinner","dietary_preferences":["vegetarian"],"existing_meals":[{"name":"Pasta"}],"model_type":"YOUR_MODEL"}'
   ```
@@ -169,7 +169,7 @@ FastAPI's interactive reference is at `/docs` (ReDoc at `/redoc`). The OpenAPI J
   ```bash
   curl -X POST "$API/api/tasks/YOUR_TASK_ID/stop"
   ```
-- **GET `/api/plans/{user_id}/latest`** — Return the user's latest non-empty meal plan JSON, with its plan `id` added; 404 if no plan is available. Public.
+- **GET `/api/plans/{user_id}/latest`** — Return the authenticated user's latest non-empty meal plan JSON, with its plan `id` added; `user_id` must match the bearer-token subject. Returns 403 for another user or 404 if no plan is available. Bearer required.
   ```bash
   curl "$API/api/plans/1/latest"
   ```

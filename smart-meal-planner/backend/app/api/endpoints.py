@@ -52,7 +52,7 @@ from app.services.substitution_service import substitution_service
 from app.services.scraper_health_service import ScraperHealthService
 from app.services.geospatial_service import GeospatialService
 from app.services.ai_innovation_service import AIInnovationService
-from src.ai.models import InnovativeMealPlan
+from app.ai.models import InnovativeMealPlan
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -338,7 +338,13 @@ async def onboard_user(
 
 
 @router.get("/users/{user_id}", response_model=UserRead)
-async def get_user(user_id: int, session: AsyncSession = Depends(get_async_session)):
+async def get_user(
+    user_id: int,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this user")
     user_service = UserService(session)
     user = await user_service.get_user(user_id)
     if not user:
@@ -351,7 +357,10 @@ async def update_user(
     user_id: int,
     user_in: UserUpdate,
     session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
 ):
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this user")
     user_service = UserService(session)
     user = await user_service.update_user(user_id, user_in)
     if not user:
@@ -361,8 +370,12 @@ async def update_user(
 
 @router.get("/users/{user_id}/nutrition-summary", response_model=NutritionSummaryRead)
 async def get_nutrition_summary(
-    user_id: int, session: AsyncSession = Depends(get_async_session)
+    user_id: int,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
 ):
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this user")
     user_service = UserService(session)
     summary = await user_service.get_meal_plan_nutrition_summary(user_id)
     if not summary:
@@ -812,11 +825,17 @@ async def list_deals(
 
 
 @router.post("/plans/generate")
-async def generate_meal_plan(user_id: int, model: Optional[str] = None):
+async def generate_meal_plan(
+    user_id: int,
+    model: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
     """
     Triggers meal plan generation in the background.
     Returns a task_id to poll.
     """
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to generate a plan for this user")
     task = generate_meal_plan_task.delay(user_id, model_type=model)
     return {"task_id": task.id, "status": "Processing"}
 
@@ -832,11 +851,15 @@ class RegenerateMealRequest(BaseModel):
 
 @router.post("/plans/regenerate-meal")
 async def regenerate_meal(
-    request: RegenerateMealRequest, session: AsyncSession = Depends(get_async_session)
+    request: RegenerateMealRequest,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Generates a new, single meal to replace an existing one in a meal plan.
     """
+    if current_user.id != request.user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to regenerate a meal for this user")
     user = await session.get(User, request.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -898,8 +921,12 @@ async def stop_task(task_id: str):
 
 @router.get("/plans/{user_id}/latest")
 async def get_latest_plan(
-    user_id: int, session: AsyncSession = Depends(get_async_session)
+    user_id: int,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
 ):
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this user's plan")
     statement = (
         select(MealPlan)
         .where(MealPlan.user_id == user_id)
