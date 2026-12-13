@@ -1,5 +1,6 @@
 import os
 from celery import Celery
+from celery.schedules import crontab
 from app.core.config import settings
 
 is_eager = settings.CELERY_TASK_ALWAYS_EAGER or settings.USE_SQLITE_LOCAL or os.environ.get("USE_SQLITE_LOCAL", "").lower() in ("true", "1")
@@ -26,6 +27,16 @@ celery_app.conf.update(
     enable_utc=True,
     task_always_eager=is_eager,
     task_eager_propagates=is_eager,
+    beat_schedule={
+        "midweek-monday-shelf-and-flyer-refresh": {
+            "task": "app.tasks.scrape_task",
+            "schedule": crontab(hour=6, minute=0, day_of_week="mon"),
+        },
+        "thursday-weekly-flyer-refresh": {
+            "task": "app.tasks.scrape_task",
+            "schedule": crontab(hour=6, minute=0, day_of_week="thu"),
+        },
+    },
 )
 
 celery_app.set_default()

@@ -40,7 +40,11 @@ function AppRoutes() {
         />
         <Route
           path="list"
-          element={<PrivateRoute><ShoppingListPage /></PrivateRoute>}
+          element={<ShoppingListPage />}
+        />
+        <Route
+          path="list/join/:inviteToken"
+          element={<ShoppingListPage />}
         />
         <Route
           path="scraping"

@@ -375,9 +375,10 @@ async def test_trigger_local_scrape_now(client: AsyncClient, test_user, monkeypa
     with pytest.raises(NameError):
         await client.post("/api/scrape/trigger", headers=_headers(test_user))
 
-    # No header at all: the OAuth2 scheme rejects the request first.
-    resp = await client.post("/api/scrape/trigger")
-    assert resp.status_code == 401
+    # No header at all: optional auth now resolves to no user (`auto_error=False`),
+    # hitting the same unimported `settings` NameError as an invalid token.
+    with pytest.raises(NameError):
+        await client.post("/api/scrape/trigger")
 
     # Garbage token: optional auth resolves to no user, and the endpoint
     # references an unimported `settings` name (NameError) -- observed

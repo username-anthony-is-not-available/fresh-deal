@@ -1,4 +1,5 @@
 
+import base64
 import json
 import logging
 import os
@@ -67,14 +68,21 @@ class LLMService:
         self.fallback_model = settings.FALLBACK_MODEL
         self.seasonal_service = SeasonalService()
 
-        # Initialize Redis
-        try:
-            self.redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
-            # Test connection
-            self.redis_client.ping()
-        except Exception as e:
-            logger.warning(f"Failed to connect to Redis: {e}. Caching disabled.")
+        # Initialize Redis (short timeout when offline)
+        if settings.USE_MOCK_AI:
             self.redis_client = None
+        else:
+            try:
+                self.redis_client = redis.from_url(
+                    settings.REDIS_URL,
+                    decode_responses=True,
+                    socket_connect_timeout=0.5,
+                    socket_timeout=0.5,
+                )
+                self.redis_client.ping()
+            except Exception as e:
+                logger.warning(f"Failed to connect to Redis: {e}. Caching disabled.")
+                self.redis_client = None
 
         # Initialize SQLite prompt cache for local offline execution
         self.sqlite_cache_dir = os.path.join(os.getcwd(), ".cache")
@@ -636,3 +644,108 @@ class LLMService:
             },
             "weekly_overview": "This is a mock plan generated because the AI service was unavailable."
         }
+
+    def chat_assistant_json(
+        self,
+        message: str,
+        language: str = "en",
+        context: Optional[Dict[str, Any]] = None,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Ask the configured LLM for a structured JSON assistant intent + reply.
+        Returns None when USE_MOCK_AI=True or LLM is unreachable so deterministic
+        assistant heuristics can execute cleanly.
+        """
+        if settings.USE_MOCK_AI or (not settings.OPENROUTER_API_KEY and not self.ollama_client):
+            return None
+
+        sys_prompt = (
+            "You are SmartMeal's bilingual Canadian grocery assistant. "
+            f"Respond in {'French' if language == 'fr' else 'English'}. "
+            "Return valid JSON with keys: intent (one of create_list, rename_list, add_items, "
+            "query_deals, meal_recipe_list, in_app_help, general), reply (string), "
+            "list_name (optional string), items (list of item strings), recipe_query (optional string)."
+        )
+        history_lines = "\n".join(
+            f"{m.get('role', 'user')}: {m.get('content', '')}" for m in (history or [])[-6:]
+        )
+        prompt = (
+            f"Context: {json.dumps(context or {})}\n"
+            f"Recent history:\n{history_lines}\n"
+            f"User message: {message}"
+        )
+        try:
+            raw = self._call_llm(prompt, system_prompt=sys_prompt)
+            return self._parse_llm_response(raw)
+        except Exception as e:
+            logger.debug(f"chat_assistant_json falling back to deterministic parser: {e}")
+            return None
+
+    def extract_shopping_items_from_image(
+        self,
+        image_bytes: bytes,
+        content_type: str = "image/jpeg",
+        language: str = "en",
+    ) -> List[str]:
+        """
+        Extract handwritten or printed grocery list lines from an uploaded image using
+        a vision-capable LLM, with a deterministic offline fallback.
+        """
+        if settings.USE_MOCK_AI or (not settings.OPENROUTER_API_KEY and not self.ollama_client):
+            return self._extract_items_offline_fallback(image_bytes, language)
+
+        b64 = base64.b64encode(image_bytes).decode("utf-8")
+        vision_model = (
+            "anthropic/claude-3.5-sonnet" if settings.OPENROUTER_API_KEY else "llama3.2-vision"
+        )
+        target_client = self.client if settings.OPENROUTER_API_KEY else self.ollama_client
+        prompt = (
+            "Extract all grocery list items and quantities from this handwritten or printed list. "
+            "Return ONLY a JSON object: {\"items\": [\"2 L milk\", \"1 dozen eggs\", ...]}."
+        )
+        try:
+            resp = target_client.chat.completions.create(
+                model=vision_model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:{content_type};base64,{b64}"}},
+                        ],
+                    }
+                ],
+                max_tokens=1024,
+            )
+            content = resp.choices[0].message.content or ""
+            parsed = self._parse_llm_response(content)
+            items = parsed.get("items") if isinstance(parsed, dict) else None
+            if isinstance(items, list) and items:
+                return [str(x).strip() for x in items if str(x).strip()]
+        except Exception as e:
+            logger.warning(f"Vision extraction failed, using offline fallback: {e}")
+
+        return self._extract_items_offline_fallback(image_bytes, language)
+
+    @staticmethod
+    def _extract_items_offline_fallback(image_bytes: bytes, language: str = "en") -> List[str]:
+        """
+        If the uploaded bytes happen to contain UTF-8 text (e.g., plain text/OCR stub in tests),
+        parse non-empty lines; otherwise return a standard bilingual sample grocery list.
+        """
+        try:
+            decoded = image_bytes.decode("utf-8", errors="ignore")
+            printable_lines = [
+                ln.strip()
+                for ln in decoded.splitlines()
+                if ln.strip() and sum(c.isalpha() for c in ln) >= 3 and len(ln.strip()) <= 80
+            ]
+            if printable_lines and all(ln.isprintable() for ln in printable_lines[:5]):
+                return printable_lines[:20]
+        except Exception:
+            pass
+
+        if language == "fr":
+            return ["2 L lait 2%", "1 douzaine oeufs", "500 g poitrine de poulet", "1 pain tranché"]
+        return ["2 L milk", "1 dozen eggs", "500 g chicken breast", "1 bread"]

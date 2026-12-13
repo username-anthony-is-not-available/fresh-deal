@@ -337,7 +337,7 @@ async def test_lifespan_schedules_jobs(monkeypatch):
     async with main_module.lifespan(main_module.app):
         pass
     assert main_module.sentry_sdk.init.called
-    assert scheduler.add_job.call_count == 4
+    assert scheduler.add_job.call_count == 5
     assert scheduler.start.called
     assert scheduler.shutdown.called
 

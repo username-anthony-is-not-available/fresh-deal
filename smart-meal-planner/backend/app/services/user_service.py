@@ -27,11 +27,17 @@ class UserService:
 
         update_data = user_update.model_dump(exclude_unset=True)
 
-        if 'allergies' in update_data and update_data['allergies'] is not None:
-            user.allergies = update_data.pop('allergies')
-
-        if 'preferred_loyalty_programs' in update_data and update_data['preferred_loyalty_programs'] is not None:
-            user.preferred_loyalty_programs = update_data.pop('preferred_loyalty_programs')
+        for list_field in (
+            "allergies",
+            "dietary_preferences",
+            "preferred_loyalty_programs",
+            "preferred_brands",
+            "avoided_brands",
+        ):
+            if list_field in update_data and update_data[list_field] is not None:
+                setattr(user, list_field, update_data.pop(list_field))
+            elif list_field in update_data:
+                update_data.pop(list_field)
 
         for key, value in update_data.items():
             setattr(user, key, value)

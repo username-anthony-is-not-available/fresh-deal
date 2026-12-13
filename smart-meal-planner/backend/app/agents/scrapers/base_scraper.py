@@ -854,3 +854,54 @@ class BaseScraper(ABC):
                 return category
 
         return "Grocery"
+
+    def _extract_package_size(
+        self, text: str, unit_hint: Optional[str] = None
+    ) -> Tuple[Optional[float], Optional[str]]:
+        from app.services.unit_pricing import parse_package_size
+
+        return parse_package_size(text, unit_hint)
+
+    def _compute_unit_price_per_100(
+        self,
+        price: Optional[float],
+        size_value: Optional[float],
+        size_unit: Optional[str],
+    ) -> Optional[float]:
+        from app.services.unit_pricing import compute_unit_price_per_100
+
+        return compute_unit_price_per_100(price, size_value, size_unit)
+
+    def _extract_brand(self, name: str) -> Optional[str]:
+        from app.services.unit_pricing import extract_brand
+
+        return extract_brand(name)
+
+    def _enrich_deal_pricing(
+        self, deal_data: Dict[str, Any], price_type: str = "flyer"
+    ) -> Dict[str, Any]:
+        """Populate shelf/flyer price_type, package size, unit_price_per_100, brand, and aisle."""
+        from app.services.unit_pricing import infer_aisle_category
+
+        name = deal_data.get("name", "")
+        unit = deal_data.get("unit")
+        price = deal_data.get("price")
+        size_val = deal_data.get("package_size_value")
+        size_unit = deal_data.get("package_size_unit")
+        if size_val is None or size_unit is None:
+            size_val, size_unit = self._extract_package_size(
+                f"{name} {deal_data.get('sale_info') or ''}", unit
+            )
+        unit_price = deal_data.get("unit_price_per_100")
+        if unit_price is None:
+            unit_price = self._compute_unit_price_per_100(price, size_val, size_unit)
+
+        deal_data["price_type"] = deal_data.get("price_type") or price_type
+        deal_data["package_size_value"] = size_val
+        deal_data["package_size_unit"] = size_unit
+        deal_data["unit_price_per_100"] = unit_price
+        deal_data["brand"] = deal_data.get("brand") or self._extract_brand(name)
+        deal_data["aisle_category"] = deal_data.get("aisle_category") or infer_aisle_category(
+            name, deal_data.get("category")
+        )
+        return deal_data

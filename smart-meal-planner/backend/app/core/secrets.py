@@ -32,6 +32,7 @@ SENSITIVE_FIELD_NAMES = frozenset(
         "DATABASE_URL",
         "REDIS_URL",
         "WEBHOOK_URL",
+        "INSTACART_API_KEY",
     }
 )
 

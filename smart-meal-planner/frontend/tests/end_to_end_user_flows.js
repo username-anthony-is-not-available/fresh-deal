@@ -272,6 +272,44 @@ async function runAllFlows() {
     record('Feedback Dashboard Flow', false, err.response?.data?.detail || err.message);
   }
 
+  // 14. SAVR-PARITY GUEST COMPARISON, UNIT TOGGLE, CART MATCH & CHECKOUT HANDOFF
+  try {
+    const guestHeaders = { 'X-Guest-Session-Token': `e2e-guest-${timestamp}` };
+    const storesRes = await axios.get(`${API_URL}/stores/nearby?postal_code=H4T1V6`);
+    const storeIds = (storesRes.data || []).slice(0, 5).map(s => s.id);
+    const listRes = await axios.post(`${API_URL}/lists`, {
+      name: 'E2E Guest Basket',
+      selected_store_ids: storeIds,
+      raw_text: '2 L milk\n1 dozen eggs'
+    }, { headers: guestHeaders });
+    const listId = listRes.data.id;
+    const firstItemId = listRes.data.items[0].id;
+    record('Guest Create List', !!listId, `List ID: ${listId}`);
+
+    const shelfCmp = await axios.get(`${API_URL}/lists/${listId}/compare?price_mode=shelf`, { headers: guestHeaders });
+    const unitCmp = await axios.get(`${API_URL}/lists/${listId}/compare?price_mode=unit`, { headers: guestHeaders });
+    record('Shelf vs Unit Price Compare', shelfCmp.status === 200 && unitCmp.data.price_mode === 'unit', 'Both modes OK');
+
+    const firstStore = shelfCmp.data.stores[0];
+    const firstMatch = firstStore && shelfCmp.data.items[0]?.matches_by_store?.[firstStore.store_id]?.recommended;
+    if (firstStore && firstMatch) {
+      const cmRes = await axios.post(`${API_URL}/lists/${listId}/cart-match`, {
+        source_store_id: firstStore.store_id,
+        list_item_id: firstItemId,
+        selected_deal_id: firstMatch.deal_id
+      }, { headers: guestHeaders });
+      record('Cart Match Cross-Store Sync', cmRes.status === 200, 'Synced');
+    }
+
+    const checkoutRes = await axios.post(`${API_URL}/lists/${listId}/checkout-link`, {
+      provider: 'instacart',
+      store_id: firstStore?.store_id
+    }, { headers: guestHeaders });
+    record('Checkout Handoff Link', checkoutRes.status === 200 && !!checkoutRes.data.url, checkoutRes.data.provider);
+  } catch (err) {
+    record('SAVR-Parity Guest Flow', false, err.response?.data?.detail || err.message);
+  }
+
   // FINAL SUMMARY
   console.log('\n========================================');
   const total = testResults.length;

@@ -32,6 +32,10 @@ class ApiClient {
     return this.request('PUT', endpoint, body);
   }
 
+  async patch(endpoint: string, body?: any) {
+    return this.request('PATCH', endpoint, body);
+  }
+
   async delete(endpoint: string) {
     return this.request('DELETE', endpoint);
   }

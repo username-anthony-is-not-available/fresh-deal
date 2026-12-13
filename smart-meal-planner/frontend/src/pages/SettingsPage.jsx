@@ -30,8 +30,13 @@ const SettingsPage = () => {
     household_size: 4,
     dietary_preferences: [],
     budget_limit: 200,
-    allergies: []
+    allergies: [],
+    preferred_brands: [],
+    avoided_brands: [],
+    ui_language: 'en',
+    assistant_language: 'en',
   });
+  const [savrPrefsModified, setSavrPrefsModified] = useState(false);
 
   const { currentUser } = useAuth();
 
@@ -63,7 +68,11 @@ const SettingsPage = () => {
             ? response.data.dietary_preferences
             : [],
           budget_limit: 200, // Not in model, keeping in state for now
-          allergies: Array.isArray(response.data.allergies) ? response.data.allergies : []
+          allergies: Array.isArray(response.data.allergies) ? response.data.allergies : [],
+          preferred_brands: Array.isArray(response.data.preferred_brands) ? response.data.preferred_brands : [],
+          avoided_brands: Array.isArray(response.data.avoided_brands) ? response.data.avoided_brands : [],
+          ui_language: response.data.ui_language || i18n.language || 'en',
+          assistant_language: response.data.assistant_language || 'en',
         });
       } catch (error) {
         toast.error(t('failed_to_load_settings'));
@@ -79,7 +88,15 @@ const SettingsPage = () => {
       postal_code: formData.postal_code,
       household_size: parseInt(formData.household_size, 10),
       dietary_preferences: formData.dietary_preferences,
-      allergies: formData.allergies
+      allergies: formData.allergies,
+      ...(savrPrefsModified
+        ? {
+            preferred_brands: formData.preferred_brands,
+            avoided_brands: formData.avoided_brands,
+            ui_language: formData.ui_language,
+            assistant_language: formData.assistant_language,
+          }
+        : {}),
     };
 
     const toastId = toast.loading(t('saving_settings'));
@@ -185,18 +202,86 @@ const SettingsPage = () => {
              </div>
           </div>
 
-          <div>
-            <label htmlFor="language" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('language')}</label>
-            <select
-              id="language"
-              name="language"
-              value={i18n.language}
-              onChange={(e) => i18n.changeLanguage(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm p-2.5 border transition-colors"
-            >
-              <option value="en">English</option>
-              <option value="fr">Français</option>
-            </select>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label htmlFor="preferred_brands" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {t('preferred_brands', 'Preferred Brands (comma separated)')}
+              </label>
+              <input
+                id="preferred_brands"
+                type="text"
+                name="preferred_brands"
+                value={Array.isArray(formData.preferred_brands) ? formData.preferred_brands.join(', ') : formData.preferred_brands}
+                onChange={(e) => {
+                  setSavrPrefsModified(true);
+                  setFormData((prev) => ({
+                    ...prev,
+                    preferred_brands: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                  }));
+                }}
+                placeholder="e.g. Natrel, Liberté, PC"
+                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm p-2.5 border transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="avoided_brands" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {t('avoided_brands', 'Avoided Brands (comma separated)')}
+              </label>
+              <input
+                id="avoided_brands"
+                type="text"
+                name="avoided_brands"
+                value={Array.isArray(formData.avoided_brands) ? formData.avoided_brands.join(', ') : formData.avoided_brands}
+                onChange={(e) => {
+                  setSavrPrefsModified(true);
+                  setFormData((prev) => ({
+                    ...prev,
+                    avoided_brands: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                  }));
+                }}
+                placeholder="e.g. No Name"
+                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm p-2.5 border transition-colors"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label htmlFor="language" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('language')}</label>
+              <select
+                id="language"
+                name="ui_language"
+                value={formData.ui_language || i18n.language}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSavrPrefsModified(true);
+                  setFormData((prev) => ({ ...prev, ui_language: val }));
+                  i18n.changeLanguage(val);
+                }}
+                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm p-2.5 border transition-colors"
+              >
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="assistant_language" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('assistant_language', 'Assistant Language')}</label>
+              <select
+                id="assistant_language"
+                name="assistant_language"
+                value={formData.assistant_language || 'en'}
+                onChange={(e) => {
+                  setSavrPrefsModified(true);
+                  setFormData((prev) => ({ ...prev, assistant_language: e.target.value }));
+                }}
+                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm p-2.5 border transition-colors"
+              >
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+              </select>
+            </div>
           </div>
 
           <div className="pt-4 border-t border-gray-100 dark:border-gray-700 flex justify-end">

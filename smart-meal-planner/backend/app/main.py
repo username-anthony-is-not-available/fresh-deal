@@ -9,6 +9,9 @@ from app.api import nutrition
 from app.api import deals_export
 from app.api import flyer_upload
 from app.api import plan_export
+from app.api import shopping_lists
+from app.api import assistant
+from app.api import checkout_collab
 from app.core.logging_config import setup_logging
 import logging
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -65,6 +68,9 @@ async def lifespan(app: FastAPI):
 
     # Weekly cleanup task
     scheduler.add_job(cleanup_old_data_task, "cron", day_of_week="sun", hour=0, minute=0)
+
+    # Mid-week & Thursday shelf/flyer refresh (Monday & Thursday at 06:15)
+    scheduler.add_job(run_scheduled_scrape, "cron", day_of_week="mon,thu", hour=6, minute=15)
 
     # Daily Email Digest
     scheduler.add_job(send_daily_digests_task, "cron", hour=8, minute=0)
@@ -141,6 +147,9 @@ app.include_router(nutrition.router, prefix="/api", tags=["nutrition"])
 app.include_router(deals_export.router, prefix="/api", tags=["deals-export"])
 app.include_router(flyer_upload.router, prefix="/api", tags=["flyer-upload"])
 app.include_router(plan_export.router, prefix="/api", tags=["plan-export"])
+app.include_router(shopping_lists.router, prefix="/api", tags=["shopping-lists"])
+app.include_router(assistant.router, prefix="/api", tags=["assistant"])
+app.include_router(checkout_collab.router, prefix="/api", tags=["checkout-collab"])
 app.include_router(api_router, prefix="/api", tags=["api"])
 
 

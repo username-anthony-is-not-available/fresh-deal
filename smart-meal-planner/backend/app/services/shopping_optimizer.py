@@ -1,7 +1,7 @@
 
 import json
 import os
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 from sqlmodel import select, or_, col
 from app.models.all_models import Product, Deal, Store, User, PantryItem
 from app.services.ingredient_matching_service import ingredient_matching_service
@@ -301,15 +301,65 @@ class ShoppingListOptimizer:
                 final_price = price * conversion_factor
 
                 options.append({
+                    "deal_id": getattr(deal, "id", None),
                     "store_id": store.id,
                     "store_name": store.name,
                     "chain": store.chain,
                     "price": final_price,
+                    "price_type": getattr(deal, "price_type", "flyer") or "flyer",
+                    "unit_price_per_100": getattr(deal, "unit_price_per_100", None),
+                    "package_size_value": getattr(deal, "package_size_value", None),
+                    "package_size_unit": getattr(deal, "package_size_unit", None),
+                    "brand": getattr(deal, "brand", None),
                     "discount_pct": deal.discount_pct,
                     "unit_type": required_unit,
-                    "category": product.category
+                    "category": getattr(deal, "aisle_category", None) or product.category
                 })
         return options
+
+    async def create_named_list_from_plan(
+        self,
+        user: User,
+        plan_data: Dict[str, Any],
+        list_name: str = "Weekly Meal Plan List",
+        selected_store_ids: Optional[List[int]] = None,
+    ):
+        """
+        Bridge existing meal plan consolidation into a reusable SAVR-parity ShoppingList.
+        """
+        from app.models.all_models import ShoppingList, ShoppingListItem
+        from app.services.unit_pricing import infer_aisle_category
+
+        consolidated = self._consolidate_ingredients(plan_data, user.household_size)
+        pantry_result = await self.session.execute(select(PantryItem).where(PantryItem.user_id == user.id))
+        pantry_items = pantry_result.scalars().all()
+        self._subtract_pantry(consolidated, pantry_items)
+
+        sl = ShoppingList(
+            owner_id=user.id,
+            name=list_name,
+            selected_store_ids=(selected_store_ids or [])[:5],
+        )
+        self.session.add(sl)
+        await self.session.flush()
+
+        for (item_name, unit), qty_data in consolidated.items():
+            norm = self.ingredient_matcher.normalize(item_name) or item_name.lower()
+            qty = float(qty_data.get("qty") or 1.0)
+            raw_text = f"{qty:g} {unit} {item_name}".strip()
+            self.session.add(
+                ShoppingListItem(
+                    list_id=sl.id,
+                    raw_text=raw_text,
+                    normalized_name=norm,
+                    quantity=qty,
+                    unit=unit or "ea",
+                    aisle_category=infer_aisle_category(item_name),
+                )
+            )
+        await self.session.commit()
+        await self.session.refresh(sl)
+        return sl
 
     def _optimize_routes(
         self,

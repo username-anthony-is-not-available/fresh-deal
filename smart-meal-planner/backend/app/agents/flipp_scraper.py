@@ -56,8 +56,26 @@ CANADIAN_STORES = {
     "walmart": GroceryStore(234, "Walmart"),
     "food_basics": GroceryStore(2265, "Food Basics"),
     "iga": GroceryStore(3559, "IGA"),
+    "voila": GroceryStore(3559, "Voila"),
     "no_frills": GroceryStore(2554, "No Frills"),
     "real_canadian_superstore": GroceryStore(2271, "Real Canadian Superstore"),
+    "giant_tiger": GroceryStore(2046, "Giant Tiger"),
+    "tnt_supermarket": GroceryStore(2594, "T&T Supermarket"),
+    "sobeys": GroceryStore(2033, "Sobeys"),
+    "freshco": GroceryStore(2320, "FreshCo"),
+    "zehrs": GroceryStore(2021, "Zehrs"),
+    "fortinos": GroceryStore(2020, "Fortinos"),
+    "valu_mart": GroceryStore(2299, "Valu-Mart"),
+    "independent": GroceryStore(2270, "Your Independent Grocer"),
+    "foodland": GroceryStore(2268, "Foodland"),
+    "farm_boy": GroceryStore(2515, "Farm Boy"),
+    "longos": GroceryStore(2277, "Longo's"),
+    "save_on_foods": GroceryStore(2292, "Save-On-Foods"),
+    "quality_foods": GroceryStore(2579, "Quality Foods"),
+    "urban_fare": GroceryStore(2596, "Urban Fare"),
+    "pricesmart_foods": GroceryStore(2576, "PriceSmart Foods"),
+    "atlantic_superstore": GroceryStore(2016, "Atlantic Superstore"),
+    "safeway": GroceryStore(2032, "Safeway"),
 }
 
 
@@ -235,12 +253,28 @@ class FlippScraper:
             loyalty_info = self._parse_loyalty_points(sale_story)
             loyalty_program, loyalty_points = loyalty_info if loyalty_info else (None, None)
 
+            from app.services.unit_pricing import (
+                compute_unit_price_per_100,
+                extract_brand,
+                infer_aisle_category,
+                parse_package_size,
+            )
+
+            size_val, size_unit = parse_package_size(f"{name} {post_price} {sale_story}", unit)
+            unit_price_100 = compute_unit_price_per_100(round(current_price, 2), size_val, size_unit)
+
             return {
                 "name": name,
                 "category": category,
+                "aisle_category": infer_aisle_category(name, category),
                 "price": round(current_price, 2),
                 "original_price": round(original_price, 2),
                 "unit": unit,
+                "price_type": "flyer",
+                "package_size_value": size_val,
+                "package_size_unit": size_unit,
+                "unit_price_per_100": unit_price_100,
+                "brand": extract_brand(name),
                 "store": merchant,
                 "sale_info": sale_story,
                 "loyalty_program": loyalty_program,
@@ -281,12 +315,28 @@ class FlippScraper:
             if current_price <= 0:
                 return None
             
+            from app.services.unit_pricing import (
+                compute_unit_price_per_100,
+                extract_brand,
+                infer_aisle_category,
+                parse_package_size,
+            )
+
+            size_val, size_unit = parse_package_size(name, "each")
+            unit_price_100 = compute_unit_price_per_100(round(current_price, 2), size_val, size_unit)
+
             return {
                 "name": name,
                 "category": "Grocery",  # ecom items don't have L1/L2
+                "aisle_category": infer_aisle_category(name, "Grocery"),
                 "price": round(current_price, 2),
                 "original_price": round(original_price, 2),
                 "unit": "each",
+                "price_type": "shelf",
+                "package_size_value": size_val,
+                "package_size_unit": size_unit,
+                "unit_price_per_100": unit_price_100,
+                "brand": extract_brand(name),
                 "store": merchant,
                 "sale_info": "",
                 "image_url": item.get("image_url", ""),

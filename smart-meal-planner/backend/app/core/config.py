@@ -97,6 +97,13 @@ class Settings(BaseSettings):
     EMAILS_FROM_NAME: str = "Smart Meal Planner"
     EMAILS_ENABLED: bool = False
 
+    # SAVR-Parity: Checkout Handoff, Guest Sessions & Frontend Links
+    INSTACART_API_KEY: str | None = None
+    INSTACART_ENV: str = "development"  # "development" | "production"
+    INSTACART_PARTNER_LINKBACK_URL: str = "http://localhost:5173/list"
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    GUEST_MAX_ACTIVE_LISTS: int = 1
+
     model_config = SettingsConfigDict(
         env_file=(".env", ".env.development"),
         case_sensitive=True,

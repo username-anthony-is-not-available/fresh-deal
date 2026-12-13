@@ -16,6 +16,7 @@ from .scrapers.super_c_scraper import SuperCScraper
 from .scrapers.adonis_scraper import AdonisScraper
 from .scrapers.costco_scraper import CostcoScraper
 from .scrapers.circulaire_en_ligne_scraper import CirculaireEnLigneScraper
+from .scrapers.voila_scraper import VoilaScraper
 from app.services.notification_service import NotificationService
 from app.services.deal_quality_service import deal_quality_service, DealQuality
 from app.services.scraper_health_service import ScraperHealthService
@@ -60,6 +61,7 @@ class ScraperAgent:
             "super_c": SuperCScraper(postal_code=self.postal_code, headless=self.headless),
             "adonis": AdonisScraper(postal_code=self.postal_code, headless=self.headless),
             "costco": CostcoScraper(postal_code=self.postal_code, headless=self.headless),
+            "voila": VoilaScraper(postal_code=self.postal_code, headless=self.headless),
         }
 
     async def run_daily_scrape(self):
@@ -496,8 +498,15 @@ class ScraperAgent:
                 select(Deal).where(Deal.store_id.in_(store_ids))
             )
             for d in result.scalars().all():
-                key = (d.product_id, d.store_id, d.price, d.valid_until)
+                key = (d.product_id, d.store_id, d.price, d.valid_until, d.price_type or "flyer")
                 existing_deals_cache[key] = d
+
+        from app.services.unit_pricing import (
+            compute_unit_price_per_100,
+            extract_brand,
+            infer_aisle_category,
+            parse_package_size,
+        )
 
         # Identify and bulk-add missing stores
         new_stores_added = False
@@ -519,10 +528,17 @@ class ScraperAgent:
         for deal_data in deals:
             product_name = deal_data.get("name", "Unknown Product")
             if product_name not in product_cache:
+                brand = deal_data.get("brand") or extract_brand(product_name)
+                aisle = deal_data.get("aisle_category") or infer_aisle_category(
+                    product_name, deal_data.get("category")
+                )
                 product = Product(
                     name=product_name,
                     category=deal_data.get("category", "Uncategorized"),
                     unit_type=deal_data.get("unit", "each"),
+                    brand=brand,
+                    upc=deal_data.get("upc"),
+                    aisle_category=aisle,
                 )
                 self.session.add(product)
                 product_cache[product_name] = product
@@ -582,10 +598,26 @@ class ScraperAgent:
             valid_from = _coerce_date(deal_data.get("valid_from"), today)
             valid_until = _coerce_date(deal_data.get("valid_until") or deal_data.get("valid_to"), today + timedelta(days=7))
 
+            price_type = deal_data.get("price_type") or "flyer"
             # Check for duplicate
-            deal_key = (product.id, store.id, price, valid_until)
+            deal_key = (product.id, store.id, price, valid_until, price_type)
             if deal_key in existing_deals_cache:
                 continue
+
+            size_val = deal_data.get("package_size_value")
+            size_unit = deal_data.get("package_size_unit")
+            if size_val is None or size_unit is None:
+                size_val, size_unit = parse_package_size(
+                    f"{product_name} {deal_data.get('sale_info') or ''}",
+                    deal_data.get("unit", product.unit_type),
+                )
+            unit_price_100 = deal_data.get("unit_price_per_100")
+            if unit_price_100 is None:
+                unit_price_100 = compute_unit_price_per_100(price, size_val, size_unit)
+            brand = deal_data.get("brand") or product.brand or extract_brand(product_name)
+            aisle = deal_data.get("aisle_category") or product.aisle_category or infer_aisle_category(
+                product_name, product.category
+            )
 
             deal = Deal(
                 product_id=product.id,
@@ -601,6 +633,13 @@ class ScraperAgent:
                 quality_level=quality_score.quality.value,
                 image_url=deal_data.get("image_url"),
                 sale_info=deal_data.get("sale_info"),
+                price_type=price_type,
+                package_size_value=size_val,
+                package_size_unit=size_unit,
+                unit_price_per_100=unit_price_100,
+                brand=brand,
+                upc=deal_data.get("upc") or product.upc,
+                aisle_category=aisle,
             )
             self.session.add(deal)
             existing_deals_cache[deal_key] = deal

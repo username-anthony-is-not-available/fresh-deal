@@ -115,3 +115,34 @@ export const toggleOfflineItemChecked = async (
     return {};
   }
 };
+
+// --- SAVR-Parity Mobile APIs ---
+export const getNamedLists = async () => apiClient.get('/lists');
+
+export const compareNamedList = async (
+  listId: number,
+  priceMode: 'shelf' | 'unit' = 'shelf',
+) => apiClient.get(`/lists/${listId}/compare?price_mode=${priceMode}`);
+
+export const updateNamedListItem = async (
+  listId: number,
+  itemId: number,
+  payload: Record<string, any>,
+) => apiClient.patch(`/lists/${listId}/items/${itemId}`, payload);
+
+export const cartMatchItem = async (
+  listId: number,
+  payload: {source_store_id: number; list_item_id: number; selected_deal_id: number},
+) => apiClient.post(`/lists/${listId}/cart-match`, payload);
+
+export const generateCheckoutLink = async (
+  listId: number,
+  provider: 'instacart' | 'pc_express' | 'voila' | 'copyable',
+  storeId?: number,
+) => apiClient.post(`/lists/${listId}/checkout-link`, {provider, store_id: storeId});
+
+export const sendAssistantVoiceText = async (
+  message: string,
+  listId?: number,
+  language: 'en' | 'fr' = 'en',
+) => apiClient.post('/assistant/chat', {message, list_id: listId, language});

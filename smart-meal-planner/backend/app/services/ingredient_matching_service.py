@@ -418,6 +418,185 @@ class IngredientMatchingService:
         cost = price * converted_qty
         return max(0.01, round(cost, 2))
 
+    @staticmethod
+    def _passes_dietary_filters(name: str, category: str, dietary_filters: Optional[List[str]]) -> bool:
+        if not dietary_filters:
+            return True
+        lower = (name or "").lower()
+        cat_lower = (category or "").lower()
+        filters = {f.lower().strip() for f in dietary_filters if f}
+
+        plant_based_tokens = ("oat", "avoine", "almond", "amande", "soy", "soya", "coconut", "coco", "vegan", "végétalien", "tofu")
+        is_plant_based = any(t in lower for t in plant_based_tokens)
+
+        meat_tokens = ("chicken", "poulet", "beef", "boeuf", "bœuf", "pork", "porc", "bacon", "ham", "jambon", "turkey", "dinde", "sausage", "saucisse", "steak", "lamb", "agneau")
+        seafood_tokens = ("fish", "poisson", "salmon", "saumon", "shrimp", "crevette", "tuna", "thon", "cod", "morue")
+        dairy_egg_tokens = ("milk", "lait", "cheese", "fromage", "yogurt", "yogourt", "butter", "beurre", "egg", "oeuf", "œuf", "cream", "crème", "honey", "miel")
+        gluten_tokens = ("wheat", "blé", "bread", "pain", "pasta", "pâtes", "bagel", "flour", "farine")
+
+        if "vegetarian" in filters or "vegan" in filters:
+            if any(t in lower for t in meat_tokens + seafood_tokens) or "meat" in cat_lower or "seafood" in cat_lower:
+                return False
+        if "vegan" in filters:
+            if any(t in lower for t in dairy_egg_tokens) and not is_plant_based:
+                return False
+        if "dairy_free" in filters or "dairy-free" in filters:
+            if any(t in lower for t in ("milk", "lait", "cheese", "fromage", "yogurt", "yogourt", "butter", "beurre", "cream", "crème")) and not is_plant_based:
+                return False
+        if "gluten_free" in filters or "gluten-free" in filters:
+            if any(t in lower for t in gluten_tokens) and "gluten free" not in lower and "sans gluten" not in lower:
+                return False
+        return True
+
+    def rank_candidate_skus(
+        self,
+        query: str,
+        candidates: List[Dict[str, Any]],
+        preferred_brands: Optional[List[str]] = None,
+        avoided_brands: Optional[List[str]] = None,
+        dietary_filters: Optional[List[str]] = None,
+        top_k: int = 5,
+    ) -> List[Dict[str, Any]]:
+        """
+        Rank candidate store SKUs for a shopping list item, respecting brand preferences
+        and dietary filters. Returns up to `top_k` candidates ordered by relevance/preference.
+        """
+        norm_query = self.normalize(query)
+        canon_query = self.canonicalize(query)
+        if not norm_query:
+            return []
+
+        pref_set = {b.lower().strip() for b in (preferred_brands or []) if b}
+        avoid_set = {b.lower().strip() for b in (avoided_brands or []) if b}
+        scored: List[Dict[str, Any]] = []
+
+        for cand in candidates:
+            name = cand.get("name", "")
+            category = cand.get("category") or cand.get("aisle_category") or ""
+            if not self._passes_dietary_filters(name, category, dietary_filters):
+                continue
+
+            norm_cand = self.normalize(name)
+            canon_cand = self.canonicalize(name)
+            if not norm_cand:
+                continue
+
+            base_score = max(
+                int(fuzz.token_set_ratio(norm_query, norm_cand)),
+                int(fuzz.token_set_ratio(canon_query, canon_cand)),
+            )
+            if norm_query in norm_cand or norm_cand in norm_query:
+                base_score = max(base_score, 90)
+            if canon_query and canon_query == canon_cand:
+                base_score = max(base_score, 96)
+
+            if base_score < 60 and not self.is_match(query, name, threshold=75):
+                continue
+
+            brand = (cand.get("brand") or "").lower().strip()
+            is_pref = bool(brand and brand in pref_set) or any(pb in name.lower() for pb in pref_set)
+            is_avoid = bool(brand and brand in avoid_set) or any(ab in name.lower() for ab in avoid_set)
+
+            final_score = float(base_score)
+            if is_pref:
+                final_score += 25.0
+            if is_avoid:
+                final_score -= 50.0
+            if cand.get("price_type") == "flyer":
+                final_score += 2.0
+
+            scored.append({
+                **cand,
+                "match_score": round(final_score, 2),
+                "is_preferred_brand": is_pref,
+                "is_avoided_brand": is_avoid,
+            })
+
+        scored.sort(
+            key=lambda x: (
+                -x["match_score"],
+                x.get("unit_price_per_100") if x.get("unit_price_per_100") is not None else float("inf"),
+                x.get("price", float("inf")),
+            )
+        )
+        return scored[:top_k]
+
+    def find_equivalent_sku(
+        self,
+        source_sku: Dict[str, Any],
+        target_candidates: List[Dict[str, Any]],
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Find the closest equivalent SKU in another store for Cart Match cross-store sync,
+        matching brand, variant tokens (e.g. organic/bio/2%), pack size, and category.
+        """
+        if not target_candidates:
+            return None
+
+        src_name = (source_sku.get("name") or "").lower()
+        src_brand = (source_sku.get("brand") or "").lower().strip()
+        src_size = source_sku.get("package_size_value")
+        src_unit = (source_sku.get("package_size_unit") or "").lower()
+        src_cat = (source_sku.get("aisle_category") or source_sku.get("category") or "").lower()
+        src_norm = self.normalize(src_name)
+        src_canon = self.canonicalize(src_name)
+
+        variant_tokens = (
+            "organic", "bio", "biologique", "free range", "skim", "écrémé",
+            "1%", "2%", "3.25%", "whole", "entier", "boneless", "désossé",
+            "skinless", "sans peau", "lean", "maigre", "extra lean",
+            "gluten free", "sans gluten", "unsalted", "non salé", "salted", "salé",
+        )
+        src_variants = {tok for tok in variant_tokens if tok in src_name}
+
+        best_candidate: Optional[Dict[str, Any]] = None
+        best_score = -1.0
+
+        for cand in target_candidates:
+            c_name = (cand.get("name") or "").lower()
+            c_brand = (cand.get("brand") or "").lower().strip()
+            c_size = cand.get("package_size_value")
+            c_unit = (cand.get("package_size_unit") or "").lower()
+            c_cat = (cand.get("aisle_category") or cand.get("category") or "").lower()
+            c_norm = self.normalize(c_name)
+            c_canon = self.canonicalize(c_name)
+
+            # Semantic similarity (up to 35 pts)
+            name_sim = max(
+                fuzz.token_set_ratio(src_norm, c_norm),
+                fuzz.token_set_ratio(src_canon, c_canon),
+            )
+            if name_sim < 45:
+                continue
+            score = (name_sim / 100.0) * 35.0
+
+            # Brand match (40 pts)
+            if src_brand and c_brand and src_brand == c_brand:
+                score += 40.0
+            elif src_brand and src_brand in c_name:
+                score += 30.0
+
+            # Variant tokens overlap (25 pts)
+            if src_variants:
+                c_variants = {tok for tok in variant_tokens if tok in c_name}
+                overlap = len(src_variants & c_variants)
+                score += (overlap / len(src_variants)) * 25.0
+
+            # Pack size proximity (25 pts)
+            if src_size and c_size and src_unit and src_unit == c_unit and max(src_size, c_size) > 0:
+                ratio = min(src_size, c_size) / max(src_size, c_size)
+                score += ratio * 25.0
+
+            # Category match (10 pts)
+            if src_cat and c_cat and src_cat == c_cat:
+                score += 10.0
+
+            if score > best_score:
+                best_score = score
+                best_candidate = {**cand, "match_score": round(score, 2)}
+
+        return best_candidate
+
 
 # Singleton instance
 ingredient_matching_service = IngredientMatchingService()

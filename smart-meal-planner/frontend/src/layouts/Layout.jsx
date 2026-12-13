@@ -5,10 +5,26 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import NetworkStatusIndicator from '../components/NetworkStatusIndicator';
 import ThemeToggle from '../components/ThemeToggle';
+import SavingsBadge from '../components/SavingsBadge';
+import { useAuth } from '../context/AuthContext';
+import shoppingListService from '../services/shoppingListService';
 
 const Layout = () => {
   const { t } = useTranslation();
+  const auth = useAuth() || {};
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
+  const [totalSavedCents, setTotalSavedCents] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!shoppingListService?.getSavingsSummary) return;
+    Promise.resolve(shoppingListService.getSavingsSummary())
+      .then((res) => {
+        if (res && typeof res.total_saved_cents === 'number') {
+          setTotalSavedCents(res.total_saved_cents);
+        }
+      })
+      .catch(() => {});
+  }, [auth.user]);
 
   const navItems = [
     { name: t('home'), path: '/', icon: Home },
@@ -56,6 +72,7 @@ const Layout = () => {
                   {item.name}
                 </NavLink>
               ))}
+              <SavingsBadge totalSavedCents={totalSavedCents} />
               <ThemeToggle />
             </div>
 
